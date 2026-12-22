@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>DevMetrics</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.6/dist/chart.umd.min.js"></script>
+<style>
+  body { background: #0a0a0f; color: #e2e8f0; font-family: system-ui, sans-serif; }
+  .card { background: #111827; border: 1px solid #1f2937; border-radius: 12px; padding: 1.25rem; }
+  .stat-card { background: #111827; border: 1px solid #1f2937; border-radius: 12px; padding: 1rem; }
+</style>
+</head>
+<body class="min-h-screen p-6">
+<div class="max-w-6xl mx-auto">
+  <h1 class="text-3xl font-bold text-indigo-400 mb-6">DevMetrics</h1>
+
+  <!-- Summary cards -->
+  <div id="summaryCards" class="grid grid-cols-4 gap-4 mb-6">
+    <div class="stat-card"><p class="text-xs text-gray-400 mb-1">Total Commits</p><p id="totalCommits" class="text-2xl font-bold text-white">—</p></div>
+    <div class="stat-card"><p class="text-xs text-gray-400 mb-1">Avg PR Time</p><p id="avgPrTime" class="text-2xl font-bold text-indigo-300">—</p></div>
+    <div class="stat-card"><p class="text-xs text-gray-400 mb-1">Deploys/Day</p><p id="deployFreq" class="text-2xl font-bold text-green-400">—</p></div>
+    <div class="stat-card"><p class="text-xs text-gray-400 mb-1">Bug Rate</p><p id="bugRate" class="text-2xl font-bold text-red-400">—</p></div>
+  </div>
+
+  <!-- Daily chart -->
+  <div class="card mb-6">
+    <h2 class="text-sm font-semibold text-gray-400 mb-4">Daily Activity — Last 30 Days</h2>
+    <canvas id="dailyChart" height="80"></canvas>
+  </div>
+
+  <!-- Developer breakdown -->
+  <div class="card">
+    <h2 class="text-sm font-semibold text-gray-400 mb-4">Developer Breakdown</h2>
+    <div id="devTable"></div>
+    <canvas id="devChart" height="80" class="mt-4"></canvas>
+  </div>
+</div>
+
+<script>
+const API = "http://localhost:5000";
+
+async function load() {
+  const [summary, daily, devs] = await Promise.all([
+    fetch(`${API}/api/metrics/summary`).then(r => r.json()),
+    fetch(`${API}/api/metrics/daily`).then(r => r.json()),
+    fetch(`${API}/api/developers`).then(r => r.json()),
+  ]);
+
+  document.getElementById("totalCommits").textContent = summary.totalCommits;
+  document.getElementById("avgPrTime").textContent = summary.avgPrTimeHours.toFixed(1) + "h";
+  document.getElementById("deployFreq").textContent = summary.deployFrequencyPerDay.toFixed(2);
+  document.getElementById("bugRate").textContent = (summary.bugRate * 100).toFixed(1) + "%";
+
+  // Daily chart
+  new Chart(document.getElementById("dailyChart"), {
+    type: "line",
+    data: {
+      labels: daily.map(d => d.date.slice(5, 10)),
+      datasets: [
+        { label: "Commits", data: daily.map(d => d.commits), borderColor: "#6366f1", tension: 0.3, pointRadius: 0 },
+        { label: "PRs", data: daily.map(d => d.pullRequests), borderColor: "#10b981", tension: 0.3, pointRadius: 0 },
+        { label: "Deploys", data: daily.map(d => d.deploys), borderColor: "#f59e0b", tension: 0.3, pointRadius: 0 },
+      ],
+    },
+    options: { plugins: { legend: { labels: { color: "#9ca3af", font: { size: 11 } } } }, scales: { x: { ticks: { color: "#6b7280", font: { size: 10 } }, grid: { color: "#1f2937" } }, y: { ticks: { color: "#6b7280" }, grid: { color: "#1f2937" } } } },
+  });
+
+  // Dev table
+  document.getElementById("devTable").innerHTML = `
+    <table class="w-full text-sm">
+      <thead><tr class="text-xs text-gray-500 border-b border-gray-800">
+        <th class="text-left pb-2">Developer</th><th class="text-right pb-2">Commits</th>
+        <th class="text-right pb-2">PRs</th><th class="text-right pb-2">Deploys</th>
+        <th class="text-right pb-2">Bugs</th><th class="text-right pb-2">Avg PR Time</th>
+      </tr></thead>
+      <tbody>${devs.map(d => `
+        <tr class="border-b border-gray-900 hover:bg-gray-900/40">
+          <td class="py-2 font-medium">${d.developer.name}</td>
+          <td class="text-right text-indigo-300">${d.commits}</td>
+          <td class="text-right text-green-400">${d.pullRequests}</td>
+          <td class="text-right text-yellow-400">${d.deploys}</td>
+          <td class="text-right text-red-400">${d.bugReports}</td>
+          <td class="text-right text-gray-300">${d.avgPrTimeHours.toFixed(1)}h</td>
+        </tr>`).join("")}
+      </tbody>
+    </table>`;
+
+  // Dev bar chart
+  new Chart(document.getElementById("devChart"), {
+    type: "bar",
+    data: {
+      labels: devs.map(d => d.developer.name),
+      datasets: [
+        { label: "Commits", data: devs.map(d => d.commits), backgroundColor: "#6366f1" },
+        { label: "PRs", data: devs.map(d => d.pullRequests), backgroundColor: "#10b981" },
+        { label: "Deploys", data: devs.map(d => d.deploys), backgroundColor: "#f59e0b" },
+      ],
+    },
+    options: { plugins: { legend: { labels: { color: "#9ca3af", font: { size: 11 } } } }, scales: { x: { ticks: { color: "#6b7280" }, grid: { color: "#1f2937" } }, y: { ticks: { color: "#6b7280" }, grid: { color: "#1f2937" } } } },
+  });
+}
+
+load().catch(console.error);
+</script>
+</body>
+</html>
