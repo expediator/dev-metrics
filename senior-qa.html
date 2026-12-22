@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="UTF-8"/><title>DevMetrics C# — Senior Developer Extension Q&amp;A</title><style>
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap');
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:'Inter',sans-serif;background:#fff;color:#0f172a;font-size:10.5pt;line-height:1.58}
+@page{size:A4;margin:15mm 14mm}
+@media print{.pg{page-break-after:always}.pg:last-child{page-break-after:auto}}
+.pg{width:210mm;min-height:297mm;padding:13mm 14mm;overflow:hidden}
+.cover{background:linear-gradient(145deg,#512bd4,#9333ea);color:#fff;display:flex;flex-direction:column;justify-content:center;gap:14px}
+.c-eyebrow{font-size:8pt;letter-spacing:3px;text-transform:uppercase;opacity:.7}
+.c-title{font-size:20pt;font-weight:800;line-height:1.15}
+.c-sub{font-size:9.5pt;opacity:.85;margin-top:4px}
+.c-badge{display:inline-block;background:rgba(255,255,255,.2);color:#fff;font-weight:700;font-size:.75rem;padding:.3rem .8rem;border-radius:16px;border:1px solid rgba(255,255,255,.35);margin-top:6px}
+.ph{font-size:11pt;font-weight:700;color:#0f172a;border-bottom:2px solid #7c3aed;padding-bottom:5px;margin-bottom:14px}
+.cat{font-size:7.5pt;font-weight:700;text-transform:uppercase;letter-spacing:2px;color:#6d28d9;border-left:3px solid #7c3aed;padding-left:8px;margin:14px 0 7px}
+.qa{margin-bottom:9px;padding:9px 12px;background:#f8fafc;border-radius:6px;border-left:2px solid #e2e8f0}
+.q{font-weight:600;color:#1e293b;font-size:9.5pt;margin-bottom:5px}
+.qn{color:#6d28d9;font-weight:700;margin-right:3px}
+.a{color:#334155;font-size:9.5pt;line-height:1.58}
+code{font-family:'JetBrains Mono',monospace;background:#1e293b;color:#e2e8f0;padding:1px 5px;border-radius:3px;font-size:8pt}
+.warn{background:#fef9c3;border-left:3px solid #eab308;padding:7px 11px;border-radius:5px;margin:6px 0;font-size:9pt;color:#713f12}
+.info{background:#fdf4ff;border-left:3px solid #7c3aed;padding:7px 11px;border-radius:5px;margin:6px 0;font-size:9pt;color:#3b0764}
+.callout{background:#f5f3ff;border-left:3px solid #6d28d9;padding:7px 11px;border-radius:5px;margin:6px 0;font-size:9pt;color:#2e1065}
+</style></head>
+<body>
+
+<div class="pg cover">
+  <div class="c-eyebrow">DevMetrics C# — Project 07 · Senior Developer Extension</div>
+  <div class="c-title">Senior-Level Interview Questions</div>
+  <div class="c-sub">.NET performance profiling, EF Core query optimization, DORA metrics in production, background job processing with Hangfire/Quartz, GitHub API rate limiting, and engineering productivity measurement ethics.</div>
+  <span class="c-badge">3-4yr Level · .NET Production &amp; Engineering Metrics</span>
+</div>
+
+<div class="pg">
+  <div class="ph">DevMetrics C# — Senior Extension Q&amp;A</div>
+
+  <div class="cat">.NET Production Performance</div>
+
+  <div class="qa">
+    <div class="q"><span class="qn">S1.</span> How do you profile a slow ASP.NET Core API endpoint? Walk through the complete toolchain.</div>
+    <div class="a">Layer-by-layer profiling: (1) Identify the endpoint: use Application Insights or OpenTelemetry to find P99 latency for each endpoint. Find the one at the top. (2) .NET diagnostic tools: <code>dotnet-trace collect --process-id {PID}</code> captures a CPU trace. Open in PerfView or SpeedScope — flame graph shows where CPU time is spent. (3) BenchmarkDotNet: write a microbenchmark for the suspected hot function. Measures allocations too. (4) Visual Studio's Performance Profiler: CPU sampling, memory allocations (heap snapshots), async timing. Identifies synchronous code blocking the thread pool. (5) Entity Framework Core — the most common cause of slow .NET APIs: add <code>optionsBuilder.EnableSensitiveDataLogging().LogTo(Console.WriteLine, LogLevel.Information)</code> to see generated SQL. Find: N+1 queries, missing .AsNoTracking() for read-only queries (EF Change Tracker costs memory for every tracked entity), SELECT * when you only need 2 columns. Fix N+1: use .Include() for eager loading, or explicit .Select() projections. Fix missing index: check the SQL, run EXPLAIN ANALYZE in Postgres.
+    <div class="callout"><strong>3-4yr answer:</strong> "I used dotnet-trace to find 40% of CPU time in a LINQ .ToList() call that loaded 50k rows. Added a .Where() filter and .Take(100) — query time dropped from 800ms to 12ms. The EF log showed SELECT * FROM events with no WHERE clause."</div></div>
+  </div>
+
+  <div class="qa">
+    <div class="q"><span class="qn">S2.</span> Your DevMetrics background job (GitHub data sync) fails silently. How do you make background jobs production-reliable?</div>
+    <div class="a">Reliable background jobs need: (1) Persistence: jobs stored in DB (Hangfire uses SQL Server/Postgres by default), not in-memory. If the server restarts, queued jobs survive. (2) Retry with exponential backoff: Hangfire retries failed jobs automatically (10 attempts, delay increases). Configure retry count and delay for each job type. (3) Idempotency: each job execution must be safe to retry. GitHub sync: use the etag/last-modified header to only fetch new data. Store the last-fetched cursor in DB. Re-running the job from the same cursor produces the same result. (4) Dead letter queue: jobs that fail all retries go to the "Failed" state in Hangfire. Alert when DLQ grows — an engineering review is needed. (5) Observability: each job execution: log start time, end time, records processed, errors. Add Prometheus metrics: job_duration_seconds histogram, job_failures_total counter. (6) Distributed lock for singleton jobs: if the same job shouldn't run in parallel (e.g., two instances both syncing the same repo), use a distributed lock (Redis SETNX or Hangfire's DisableConcurrentExecution attribute).
+    <div class="warn"><strong>GitHub API rate limits:</strong> 5,000 requests/hour per token. DevMetrics with 100 repos × 5 API calls/repo = 500 calls/sync. At 10 syncs/hour you hit the limit. Solution: GraphQL API (one call fetches multiple repo metrics), conditional requests with ETags (GitHub doesn't count unmodified responses against rate limit), multiple API tokens with round-robin.</warn></div>
+  </div>
+
+  <div class="cat">DORA Metrics &amp; Engineering Ethics</div>
+
+  <div class="qa">
+    <div class="q"><span class="qn">S3.</span> A manager wants to use DevMetrics' commit count data to evaluate individual engineer performance. How do you respond?</div>
+    <div class="a">This is an engineering ethics question that tests your judgment. The right answer: push back, explain the risks, and propose better alternatives. Why commit count is a bad performance metric: (1) Optimization for the metric, not the goal: engineers start breaking features into tiny commits to inflate the count. Quality degrades, coordination overhead increases. (2) Different roles, different commit patterns: an engineer doing architectural reviews, mentoring, and debugging has high-value output with few commits. A junior engineer adding CRUD boilerplate has many commits with lower impact. (3) Punishes thoughtful work: a single commit that took 3 days of careful design and saves 6 months of future maintenance is worth more than 30 commits of incremental changes. Better metrics to propose: DORA metrics at team level (not individual) — deployment frequency, change failure rate, MTTR, lead time. These measure team health, not individual output. Code review participation, system reliability owned, incident response quality. The evidence base: Google's Project Aristotle found psychological safety — not individual productivity — predicts team performance. Commit tracking undermines safety.
+    <div class="callout"><strong>This is a frequent real situation at 3-4yr.</strong> Being able to say "this metric would create perverse incentives and I have data to support that" is a senior engineering behavior. Saying "okay, I'll add individual commit dashboards" is not.</div></div>
+  </div>
+
+  <div class="qa">
+    <div class="q"><span class="qn">S4.</span> How would you extend DevMetrics to calculate meaningful "code change failure rate" from GitHub + your deployment system?</div>
+    <div class="a">DORA's Change Failure Rate: (deploys that cause incidents) / (total deploys). Implementation: (1) Deployment events: GitHub Actions webhook or deployment API sends events to DevMetrics with: deployment_id, sha, timestamp, environment. (2) Incident correlation: integrate with PagerDuty/OpsGenie API. Pull incidents with start_time and resolved_time. (3) Attribution logic: did a deploy precede an incident by less than 1 hour? Flag it as potentially responsible. More sophisticated: use the Git blame of changed files — were the files changed in this deploy related to the incident? (4) Human confirmation: auto-attribution has false positives. Add a "was this deploy the cause?" field in postmortem templates. Engineers confirm or deny the attribution. (5) Dashboard: rolling 7-day, 30-day failure rate per service. DORA benchmark: elite = &lt;5% failure rate, high = 5-10%, medium = 10-15%, low = &gt;15%. The hardest part: getting engineers to agree on what counts as a "failure." Define this explicitly — was it user-impacting? Resolved by rollback? Agree before building the metric, not after.
+    <div class="info"><strong>Data quality matters more than sophistication.</strong> An automatically-calculated change failure rate that's 40% wrong is worse than a manually-tracked rate with 95% accuracy. Start with a simple spreadsheet + process before building the complex automated system.</info></div>
+  </div>
+</div>
+</body>
+</html>
